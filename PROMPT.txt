@@ -1,0 +1,273 @@
+===============================================================================
+ARAGON.AI — ROUND 1 TECHNICAL INTERVIEW CHALLENGE
+COMPLETE BUILD PROMPT FOR CODING AGENT
+===============================================================================
+ 
+ROLE / CONTEXT FOR THE AGENT
+-------------------------------------------------------------------------------
+You are acting as a senior full-stack engineer. Build a complete, production-
+quality, working application that satisfies EVERY requirement below exactly.
+This is for a timed technical interview submission, so the code must be clean,
+well-structured, properly commented where non-obvious, and actually runnable
+end-to-end with a single setup command (e.g. docker-compose up). Do not skip
+or simplify any requirement — if a tradeoff must be made, implement a working
+version first and leave a clearly marked TODO/comment explaining the ideal
+production approach instead of omitting the feature.
+ 
+Favor correctness and completeness over premature polish. Prioritize in this
+order: (1) all backend validation rules work correctly, (2) upload pipeline is
+async and robust, (3) frontend correctly reflects accepted/rejected state in
+real time, (4) code quality/structure, (5) visual polish.
+ 
+-------------------------------------------------------------------------------
+PROJECT OVERVIEW
+-------------------------------------------------------------------------------
+Build an image upload application where users can upload photos (HEIC, PNG,
+JPEG only). Each uploaded image is run through a validation pipeline and is
+automatically sorted into an "Accepted" section or a "Rejected" section (with
+the rejection reason shown to the user). HEIC images that pass validation must
+be converted to PNG/JPEG for storage and display.
+ 
+-------------------------------------------------------------------------------
+TECH STACK (REQUIRED)
+-------------------------------------------------------------------------------
+Frontend:
+  - React (with hooks for state management — no Redux needed unless you
+    justify it)
+  - Client-side file type validation before upload (HEIC, PNG, JPEG only)
+  - Image preview thumbnails for uploaded files
+  - Real-time upload status feedback (pending / success / failed + reason)
+ 
+Backend:
+  - Node.js + Express, exposing a REST API (RESTful conventions — proper use
+    of GET/POST/DELETE, resource-based routes, correct status codes). If you
+    prefer GraphQL instead of REST, that is also acceptable per the original
+    spec, but default to REST unless told otherwise.
+  - PostgreSQL for image metadata + status (well-structured, normalized
+    schema — not a single flat table with unstructured JSON dumped in it)
+  - An ORM: Prisma, Knex.js, Objection.js, or Sequelize (pick one and justify
+    the choice in README / in the Loom walkthrough)
+  - Async processing pipeline for image storage/validation/processing — do
+    NOT block the HTTP request/response cycle on heavy image processing
+    (use a job queue such as BullMQ/Bee-Queue + Redis, or at minimum
+    structure the code so this is easy to swap in — explain the choice)
+  - Secure file handling: validate MIME type + magic bytes (not just file
+    extension), enforce file size limits, sanitize filenames, avoid path
+    traversal, avoid executing/parsing untrusted files unsafely
+  - HEIC → PNG/JPEG conversion using `sharp` (preferred) or `imagemagick`
+  - Image storage via an S3-COMPATIBLE OBJECT STORE:
+      -> IMPORTANT SUBSTITUTION: Do NOT use real AWS S3 for local dev. Use
+         MinIO running in Docker as an S3-compatible drop-in replacement.
+         Use the official AWS SDK (@aws-sdk/client-s3 or aws-sdk v2) pointed
+         at the MinIO endpoint via a configurable `S3_ENDPOINT` env var, so
+         that swapping to real AWS S3 later requires ONLY an env var change
+         (no code change). Structure all storage access behind a small
+         storage-service abstraction (e.g. `storageService.uploadFile()`,
+         `storageService.getFile()`, `storageService.deleteFile()`) so the
+         underlying provider is fully swappable.
+ 
+Infra / Dev environment:
+  - docker-compose.yml that spins up:
+      1. postgres (with a volume for persistence)
+      2. minio (S3-compatible storage, with a volume, exposing the S3 API
+         port 9000 and the console port 9001)
+      3. redis (if using a job queue)
+      4. backend (node/express app)
+      5. (optional) a one-shot init container / script that creates the
+         MinIO bucket on first run (e.g. via `mc` CLI or SDK call at app
+         startup) so the bucket exists automatically
+      6. frontend (react dev server or built static files served)
+  - A `.env.example` file documenting all required environment variables,
+    including S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET,
+    S3_REGION (dummy value is fine), DATABASE_URL, REDIS_URL, etc.
+  - Clear README with setup instructions: `docker-compose up`, how to run
+    migrations/seed, how to access the frontend, backend API, and MinIO
+    console (with default MinIO credentials documented).
+ 
+-------------------------------------------------------------------------------
+FUNCTIONAL REQUIREMENTS
+-------------------------------------------------------------------------------
+FRONTEND
+  1. Users can upload one or more images via a file picker and/or
+     drag-and-drop.
+  2. Before upload, the frontend validates file type and rejects anything
+     that is not HEIC, PNG, or JPEG — show an immediate client-side error
+     for invalid types without even hitting the backend.
+  3. For each upload, show real-time status: "Uploading...", then
+     "Accepted" or "Rejected: <reason>".
+  4. Uploaded images are displayed split into two sections: "Accepted" and
+     "Rejected", each showing a thumbnail preview, filename, and (for
+     rejected images) the specific rejection reason returned by the
+     backend.
+  5. Use React state/hooks (useState/useReducer/useEffect/custom hooks) to
+     manage the upload queue, in-flight status, and results — no full-page
+     reloads.
+  6. Handle multiple concurrent uploads gracefully (list of items each with
+     independent status).
+ 
+BACKEND — API
+  1. POST /api/images (or /api/images/upload) — accepts one or more image
+     files (multipart/form-data), stores metadata row(s) in Postgres with
+     an initial status (e.g. "processing"), enqueues an async validation
+     job per image, and returns immediately with the created record(s) and
+     their IDs/status so the frontend can poll or receive updates.
+  2. A way for the frontend to get the current status of an image after
+     submission — either:
+       a) GET /api/images/:id — poll for status, or
+       b) WebSocket/SSE push of status updates (bonus, not required)
+     Polling GET /api/images/:id or GET /api/images (list with statuses) is
+     sufficient and acceptable.
+  3. GET /api/images — list all images with their status (accepted/
+     rejected/processing), rejection reason if any, and a URL/signed URL to
+     fetch the stored (converted, if applicable) image from MinIO/S3.
+  4. DELETE /api/images/:id — (CRUD completeness) deletes an image's DB
+     record and its file from object storage.
+  5. Proper REST status codes (200/201/400/404/422/500 etc.) and consistent
+     JSON error response shape.
+ 
+BACKEND — ASYNC PROCESSING PIPELINE (per uploaded image)
+  For each uploaded file, run this pipeline asynchronously (not inline in
+  the request handler):
+    1. Verify real file type via magic-byte/content sniffing (not just file
+       extension) — must be actual JPG, PNG, or HEIC.
+    2. If HEIC: convert to PNG or JPEG using `sharp`/`imagemagick` before
+       any further checks that need a standard raster format.
+    3. Run validation checks (see Validation Rules below), in a sensible
+       order (cheap checks first, e.g. format/size before expensive face
+       detection / blur detection / similarity comparisons).
+    4. If any validation fails: mark image status = "rejected", store the
+       specific reason, do not persist the raw image indefinitely if you
+       want to save storage (optional), update DB row.
+    5. If all validations pass: upload the (converted, if applicable) image
+       to the MinIO/S3 bucket, store the storage key/path and metadata
+       (width, height, size, mimetype, original filename, checksum/hash)
+       in Postgres, mark status = "accepted".
+    6. Always update the DB row's status/result so polling/GET reflects the
+       final state.
+ 
+-------------------------------------------------------------------------------
+VALIDATION RULES (IMPLEMENT ALL SIX, EXACTLY AS SPECIFIED)
+-------------------------------------------------------------------------------
+Reject an image if ANY of the following are true (return the specific
+reason, not a generic error):
+ 
+  1. TOO SMALL — image dimensions or file size are below a defined minimum
+     (define and document sensible thresholds, e.g. min width/height such
+     as 200x200px, and/or a minimum file size — make these configurable
+     constants).
+ 
+  2. INVALID FORMAT — not JPG, PNG, or HEIC (validated by real content
+     sniffing, not extension/MIME header alone, to prevent spoofing).
+ 
+  3. TOO SIMILAR TO AN EXISTING ACCEPTED IMAGE — implement perceptual/image
+     similarity detection (e.g. perceptual hashing such as pHash/dHash via a
+     library like `sharp` + a hashing algorithm, or `image-hash`/`phash`
+     npm packages) and compare the new image's hash (Hamming distance)
+     against previously accepted images' stored hashes; reject if distance
+     is under a defined similarity threshold. Store the hash in Postgres
+     alongside each accepted image so future comparisons are efficient (do
+     not recompute from raw files each time).
+ 
+  4. BLURRY — implement blur detection (e.g. Laplacian variance method —
+     compute the variance of the Laplacian of the grayscale image; a low
+     variance indicates blur). You may use a library (e.g. `sharp` for
+     preprocessing + a small custom Laplacian implementation, or an
+     npm/Python helper) — document the chosen threshold.
+ 
+  5. FACE TOO SMALL — run face detection (e.g. `face-api.js`,
+     `@tensorflow-models/blazeface`, or a Python microservice using
+     OpenCV/dlib/mediapipe if you prefer a polyglot approach — document
+     which you chose and why) and reject if the detected face's bounding
+     box is smaller than a defined proportion of the image (e.g. face area
+     < X% of image area, or absolute pixel minimum).
+ 
+  6. MULTIPLE FACES — using the same face detection step as #5, reject if
+     more than one face is detected in the image.
+ 
+  Note: if no face is detected at all, decide and document a clear policy
+  (e.g. treat "no face" as automatic rejection with reason "no face
+  detected", since the pipeline is clearly a face-photo validator — pick
+  whichever interpretation you implement and state it explicitly in the
+  README/Loom).
+ 
+-------------------------------------------------------------------------------
+DATABASE SCHEMA (SUGGESTED — ADAPT AS NEEDED, KEEP IT NORMALIZED)
+-------------------------------------------------------------------------------
+Table: images
+  id              UUID PRIMARY KEY
+  original_filename   TEXT
+  mime_type       TEXT
+  file_size_bytes BIGINT
+  width           INT
+  height          INT
+  status          ENUM('processing','accepted','rejected')
+  rejection_reason TEXT NULL
+  storage_key     TEXT NULL        -- path/key in MinIO/S3, null until accepted
+  perceptual_hash TEXT NULL        -- for similarity checks, only set when accepted
+  created_at      TIMESTAMP
+  updated_at      TIMESTAMP
+ 
+(Add an index on perceptual_hash and status for query performance at scale.)
+ 
+-------------------------------------------------------------------------------
+NON-FUNCTIONAL / CODE QUALITY REQUIREMENTS
+-------------------------------------------------------------------------------
+  - Clear separation of concerns: routes/controllers, services (business
+    logic), repositories/DB access via ORM, validators, storage abstraction,
+    queue/worker code.
+  - Environment-based config (no hardcoded secrets/URLs).
+  - Basic error handling middleware on the Express app.
+  - Input validation on API payloads (e.g. using `zod`, `joi`, or
+    express-validator).
+  - Reasonable automated tests are a plus (not strictly required given time
+    limits) — at minimum, note in the README what you would test given more
+    time, or include a couple of unit tests for the validation functions
+    (format check, size check, similarity threshold logic) since those are
+    pure and easy to test quickly.
+  - Optimize DB queries: use indexes, avoid N+1 queries, paginate the
+    GET /api/images list endpoint for scalability at large volumes.
+  - Keep the async pipeline resilient: a failing job should not crash the
+    worker process; log and mark the image as rejected/failed with a
+    reason rather than leaving it stuck in "processing" forever.
+ 
+-------------------------------------------------------------------------------
+DELIVERABLES (MATCH EXACTLY)
+-------------------------------------------------------------------------------
+  1. Complete working source code (frontend + backend + docker-compose +
+     migrations/seed scripts).
+  2. A README covering: setup instructions, architecture overview, ORM
+     choice rationale, storage abstraction explanation (MinIO now, real S3
+     later via env var only), validation thresholds chosen and why, and
+     known limitations/what you'd improve with more time.
+  3. (Separately, not something the coding agent needs to produce) A Loom
+     or screen recording (15+ minutes) walking through: the working app,
+     architecture choices, technical tradeoffs, and a list of test cases /
+     QA performed. [Reminder for the human: this must be recorded manually
+     after the app is built — it is part of the submission but is not code.]
+  4. Final solution to be sent to akhil@aragon.ai and chris.s@aragon.ai with
+     source code via Google Drive or GitHub link, plus the Loom link.
+     [Reminder for the human: sending the email is a manual step, not
+     something the coding agent does.]
+ 
+-------------------------------------------------------------------------------
+TIME BUDGET (FOR THE HUMAN, NOT THE AGENT)
+-------------------------------------------------------------------------------
+  - Up to 1.5 hours to build the challenge
+  - Up to 30 minutes to prepare the submission
+  - Total max time: 2 hours
+  (Build efficiently; don't gold-plate beyond what's required above.)
+ 
+-------------------------------------------------------------------------------
+EXPLICIT INSTRUCTION TO THE CODING AGENT
+-------------------------------------------------------------------------------
+Build this exactly as specified above, substituting MinIO (via Docker,
+S3-compatible API) for Amazon S3, with a storage abstraction layer so that
+switching to real AWS S3 later requires only changing environment variables
+(S3_ENDPOINT, credentials, bucket, and removing the forcePathStyle/custom
+endpoint config) — no application code changes. Implement all 6 validation
+rules exactly as listed, with reasons surfaced to the frontend. Do not omit
+the async processing pipeline, the HEIC conversion step, or any CRUD
+endpoint. Produce clean, well-organized, runnable code with a working
+docker-compose setup, plus a README documenting setup and all design
+decisions.
+===============================================================================

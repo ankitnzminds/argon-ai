@@ -1,0 +1,13 @@
+const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' };
+export const TrashIcon = () => (<svg width="16" height="16" viewBox="0 0 24 24" {...p} strokeWidth="1.8"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" /></svg>);
+export const UploadIcon = () => (<svg width="15" height="15" viewBox="0 0 24 24" {...p}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>);
+export const ChevronIcon = ({ open }) => (<svg width="20" height="20" viewBox="0 0 24 24" {...p} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: '.2s' }}><path d="M6 9l6 6 6-6" /></svg>);
+export const CheckCircle = () => (<svg width="22" height="22" viewBox="0 0 24 24" {...p} stroke="#22a05a"><circle cx="12" cy="12" r="9.5" /><path d="M8 12l3 3 5-6" /></svg>);
+export const XCircle = ({ color = '#e5484d', size = 16 }) => (<svg width={size} height={size} viewBox="0 0 24 24" {...p} stroke={color}><circle cx="12" cy="12" r="9.5" /><path d="M9 9l6 6M15 9l-6 6" /></svg>);
+export const FaceScan = () => (<svg width="26" height="26" viewBox="0 0 24 24" {...p} stroke="#f97316" strokeWidth="1.8"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 10v1M15 10v1M9 15c1.5 1.5 4.5 1.5 6 0" /></svg>);
+export const CropIcon = () => (<svg width="15" height="15" viewBox="0 0 24 24" {...p}><path d="M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14" /></svg>);
+export const FileIcon = () => (<svg width="18" height="18" viewBox="0 0 24 24" {...p} strokeWidth="1.7"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>);
+export const BanIcon = () => (<svg width="22" height="22" viewBox="0 0 24 24" {...p} stroke="#e5484d"><circle cx="12" cy="12" r="9.5" /><path d="M5.6 5.6l12.8 12.8" /></svg>);
+export const FlameLogo = () => (<svg width="30" height="30" viewBox="0 0 30 30"><rect width="30" height="30" rx="7" fill="#f97316" /><path d="M15 6c1 3.5 5 5.5 5 10a5 5 0 01-10 0c0-1.8.8-3 1.8-4 .2 1.2.8 2 1.7 2.4C13 12 13.5 8.5 15 6z" fill="#fff" /></svg>);
+export const HelpCircle = () => (<svg width="14" height="14" viewBox="0 0 24 24" {...p} stroke="#9ca3af" strokeWidth="1.6"><circle cx="12" cy="12" r="9.5" /><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17v.01" /></svg>);
+export const ChatIcon = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4z" /></svg>);
